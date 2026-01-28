@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mobile Craft 2026</title>
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/brython@3.12/brython.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <style>
+        body { margin: 0; overflow: hidden; touch-action: none; background: #87CEEB; font-family: sans-serif; }
+        
+        /* Frosted Glass UI Controls */
+        #controls {
+            position: absolute; bottom: 30px; left: 20px;
+            display: grid; grid-template-columns: 65px 65px 65px; gap: 10px;
+            z-index: 10;
+        }
+        
+        button { 
+            width: 65px; height: 65px; font-size: 24px; 
+            color: white; border-radius: 15px;
+            /* iOS 26 "Liquid Glass" Style */
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(15px) saturate(160%);
+            -webkit-backdrop-filter: blur(15px) saturate(160%);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+            outline: none;
+        }
+
+        button:active { background: rgba(255, 255, 255, 0.4); }
+
+        #jump-btn { 
+            position: absolute; bottom: 30px; right: 20px; 
+            width: 90px; height: 90px; border-radius: 50%; 
+        }
+
+        #hotbar {
+            position: absolute; top: 20px; width: 100%;
+            display: flex; justify-content: center; gap: 10px;
+        }
+        
+        .slot { width: 50px; height: 50px; }
+    </style>
+</head>
+<body onload="brython()">
+
+    <div id="hotbar">
+        <button class="slot" id="set-grass">🌿</button>
+        <button class="slot" id="set-dirt">🟫</button>
+        <button class="slot" id="set-stone">🌚</button>
+    </div>
+
+    <div id="controls">
+        <div></div><button id="up">↑</button><div></div>
+        <button id="left">←</button><button id="mine">⛏️</button><button id="right">→</button>
+        <div></div><button id="down">↓</button><div></div>
+    </div>
+    
+    <button id="jump-btn">JUMP</button>
+
+    <script type="text/python">
+from browser import window, document, math
+
+# --- 1. ENGINE & SCENE SETUP ---
+scene = window.THREE.Scene.new()
+# Blue Sky Fog for that "Depth" look
+scene.fog = window.THREE.Fog.new(0x87CEEB, 1, 20)
+
+camera = window.THREE.PerspectiveCamera.new(75, window.innerWidth/window.innerHeight, 0.1, 1000)
+renderer = window.THREE.WebGLRenderer.new({"antialias": True})
+renderer.setSize(window.innerWidth, window.innerHeight)
+renderer.setClearColor(0x87CEEB)
+document <= renderer.domElement
+
+# --- 2. GAME STATE ---
+velocity_y = 0
+is_jumping = False
+gravity = -0.012
+move_speed = 0.12
+current_block_color = 0x228B22
+
+# Look Controls
+lon, lat = 0, 0
+start_x, start_y = 0, 0
+is_touching = False
+
+# --- 3. WORLD GENERATION ---
+blocks = []
+def add_block(x, y, z, color):
+    geo = window.THREE.BoxGeometry.new(1, 1, 1)
+    mat = window.THREE.MeshBasicMaterial.new({"color": color})
+    block = window.THREE.Mesh.new(geo, mat)
+    block.position.set(x, y, z)
+    # Add a thin black wireframe for "Minecraft" look
+    edges = window.THREE.EdgesGeometry.new(geo)
+    line = window.THREE.LineSegments.new(edges, window.THREE.LineBasicMaterial.new({"color": 0x000000}))
+    block.add(line)
+    scene.add(block)
+    blocks.append(block)
+
+# Generate simple floor
+for x in range(-6, 6):
+    for z in range(-6, 6):
+        add_block(x, -1, z, 0x228B22 if (x+z)%2==0 else 0x32CD32)
+
+camera.position.set(0, 1.5, 5)
+
+# --- 4. TOUCH INTERACTION (LOOK AROUND) ---
+def on_touch_start(ev):
+    global start_x, start_y, is_touching
+    if ev.target.tagName != "BUTTON":
+        is_touching = True
+        start_x = ev.touches[0].clientX
+        start_y = ev.touches[0].clientY
+
+def on_touch_move(ev):
+    global lon, lat, start_x, start_y
+    if is_touching:
+        dx = ev.touches[0].clientX - start_x
+        dy = ev.touches[0].clientY - start_y
+        lon += dx * 0.2
+        lat -= dy * 0.2
+        lat = max(-85, min(85, lat))
+        start_x, start_y = ev.touches[0].clientX, ev.touches[0].clientY
+
+def on_touch_end(ev):
+    global is_touching
+    is_touching = False
+
+document.bind("touchstart", on_touch_start)
+document.bind("touchmove", on_touch_move)
+document.bind("touchend", on_touch_end)
+
+# --- 5. BUTTON ACTIONS ---
+def move_fwd(ev): 
+    # Move in direction camera is facing
+    angle = math.radians(lon)
+    camera.position.x += math.sin(angle) * move_speed
+    camera.position.z -= math.cos(angle) * move_speed
+
+def move_back(ev):
+    angle = math.radians(lon)
+    camera.position.x -= math.sin(angle) * move_speed
+    camera.position.z += math.cos(angle) * move_speed
+
+def do_jump(ev):
+    global velocity_y, is_jumping
+    if not is_jumping:
+        velocity_y = 0.25
+        is_jumping = True
+
+def mine_block(ev):
+    if blocks:
+        b = blocks.pop()
+        scene.remove(b)
+
+document["up"].bind("touchstart", move_fwd)
+document["down"].bind("touchstart", move_back)
+document["jump-btn"].bind("touchstart", do_jump)
+document["mine"].bind("touchstart", mine_block)
+
+# --- 6. RENDER LOOP ---
+def animate(time):
+    window.requestAnimationFrame(animate)
+    global velocity_y, is_jumping
+
+    # Gravity Logic
+    camera.position.y += velocity_y
+    if camera.position.y > 1.5:
+        velocity_y += gravity
+    else:
+        camera.position.y = 1.5
+        velocity_y = 0
+        is_jumping = False
+
+    # Roblox-Style Look Rotation
+    phi = math.radians(90 - lat)
+    theta = math.radians(lon)
+    target = window.THREE.Vector3.new(
+        math.sin(phi) * math.cos(theta),
+        math.cos(phi),
+        math.sin(phi) * math.sin(theta)
+    )
+    camera.lookAt(target.add(camera.position))
+    renderer.render(scene, camera)
+
+animate(0)
+    </script>
+</body>
+</html>
